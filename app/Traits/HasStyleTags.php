@@ -4,8 +4,10 @@ namespace App\Traits;
 
 use App\Enums\Mood;
 use App\Models\Genre;
+use App\Models\StyleEmbedding;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 
 /**
  * Mood tags and a suggested genre on a model with audio. Moods are
@@ -32,6 +34,11 @@ trait HasStyleTags
     public function suggestedGenre(): BelongsTo
     {
         return $this->belongsTo(Genre::class, 'suggested_genre_id');
+    }
+
+    public function styleEmbedding(): MorphOne
+    {
+        return $this->morphOne(StyleEmbedding::class, 'embeddable');
     }
 
     /**

@@ -3,7 +3,8 @@
 The audio is cut into windows, each window is embedded and the embeddings
 are averaged. A label is one prompt or a list of prompts, whose embeddings
 are averaged too. Every group of labels is scored with a softmax of its own,
-so "genre" and "mood" scores each add up to 1.
+so "genre" and "mood" scores each add up to 1. The song's own embedding comes
+back as "embedding", so the app can learn genres from its catalog.
 """
 
 import json
@@ -52,6 +53,8 @@ class Predictor(BasePredictor):
             logits = (texts @ song) * scale
             probs = torch.softmax(logits, dim=0).tolist()
             scores[group] = {key: round(prob, 4) for key, prob in zip(keys, probs)}
+
+        scores["embedding"] = [round(value, 5) for value in song.tolist()]
 
         return scores
 
