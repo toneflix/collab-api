@@ -57,6 +57,8 @@ class ProjectTrackResource extends JsonResource
             'masterEffects' => (string) ($this->meta['masterEffects'] ?? ''),
             // The studio's markers and tempo changes, as JSON text.
             'arrangement' => (string) ($this->meta['arrangement'] ?? ''),
+            // The studio's buses with their settings and effects, and each stem's output and sends, as JSON text.
+            'mixer' => (string) ($this->meta['mixer'] ?? ''),
             'mix' => MixPreview::state($this->resource),
             // The Composer song the track came from, for prefilling AI music; loaded for editors only.
             'song' => $this->when(
