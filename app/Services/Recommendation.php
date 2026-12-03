@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\Mood;
 use App\Enums\PeriodDays;
 use App\Models\Artist;
 use App\Models\Track;
@@ -14,12 +15,13 @@ use Illuminate\Support\Facades\DB;
 /**
  * Builds a user's recommendations from what they listen to, like and follow.
  *
- * - Tracks: unheard tracks in the user's favourite genres or by artists they listen to or follow.
+ * - Tracks: unheard tracks in the user's favourite genres or moods, or by artists they listen to or follow.
  * - Artists: artists in those genres that the user doesn't follow yet.
  * - Users: people followed by the people the user follows, then people nearby.
  *
  * Results are ranked by popularity and stored in the recommendations table,
- * where the `recommended` scopes and the artist explorer pick them up.
+ * where the `recommended` scopes and the artist explorer pick them up. The
+ * user's moods are saved on the user for For You and up next.
  */
 class Recommendation
 {
@@ -32,6 +34,11 @@ class Recommendation
      * How far back to look at the user's activity, in days.
      */
     public int $historyDays = 180;
+
+    /** Moods kept from listening, and in all with the interest topics */
+    public const LISTENED_MOODS = 3;
+
+    public const MAX_MOODS = 5;
 
     /**
      * @param  array<int,class-string>|null  $recommendables  The types to recommend. Defaults to tracks, artists and users.
@@ -55,6 +62,8 @@ class Recommendation
      */
     public function generate(): int
     {
+        $this->refreshMoods();
+
         $items = collect();
 
         if (in_array(Track::class, $this->recommendables)) {
@@ -124,6 +133,62 @@ class Recommendation
     }
 
     /**
+     * Moods the heard tracks carry most, most common first.
+     *
+     * @return list<string>
+     */
+    public function seedMoods(Collection $trackIds): array
+    {
+        if ($trackIds->isEmpty() || DB::getDriverName() !== 'pgsql') {
+            return [];
+        }
+
+        return DB::table(DB::raw('tracks cross join lateral jsonb_array_elements_text(tracks.moods) as heard(mood)'))
+            ->whereIn('tracks.id', $trackIds)
+            ->whereNotNull('tracks.moods')
+            ->groupBy('heard.mood')
+            ->orderByRaw('count(*) desc')
+            ->orderBy('heard.mood')
+            ->limit(self::LISTENED_MOODS)
+            ->pluck('heard.mood')
+            ->all();
+    }
+
+    /**
+     * The moods the user listens to most, then those their interest topics
+     * carry.
+     *
+     * @return list<string>
+     */
+    public function moods(): array
+    {
+        $topics = $this->user
+            ->topics()
+            ->pluck('slug');
+
+        $picked = collect(Mood::fromTopics($topics))
+            ->map(fn(Mood $mood) => $mood->value);
+
+        return collect($this->seedMoods($this->seedTrackIds()))
+            ->merge($picked)
+            ->unique()
+            ->take(self::MAX_MOODS)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Save the user's moods on their account.
+     */
+    public function refreshMoods(): void
+    {
+        $moods = $this->moods();
+
+        $this->user->moods = $moods ?: null;
+        $this->user->saveQuietly();
+    }
+
+    /**
      * Artists the user listens to or follows.
      */
     public function seedArtistIds(Collection $trackIds): Collection
@@ -158,8 +223,9 @@ class Recommendation
         $heard = $this->seedTrackIds();
         $genres = $this->seedGenreIds($heard);
         $artists = $this->seedArtistIds($heard);
+        $moods = array_map(fn(string $mood) => Mood::from($mood), $this->user->moods ?? []);
 
-        if ($genres->isEmpty() && $artists->isEmpty()) {
+        if ($genres->isEmpty() && $artists->isEmpty() && ! $moods) {
             return collect();
         }
 
@@ -167,9 +233,10 @@ class Recommendation
             ->with('genre')
             ->whereNotIn('id', $heard)
             ->whereHas('release', fn(Builder $q) => $q->live())
-            ->where(function (Builder $q) use ($genres, $artists) {
+            ->where(function (Builder $q) use ($genres, $artists, $moods) {
                 $q->whereIn('genre_id', $genres)
-                    ->orWhereHas('artists', fn(Builder $q) => $q->whereIn('artists.id', $artists));
+                    ->orWhereHas('artists', fn(Builder $q) => $q->whereIn('artists.id', $artists))
+                    ->when($moods, fn(Builder $q) => $q->orWhere(fn(Builder $q) => $q->withMood($moods)));
             })
             ->whereDoesntHave('release', fn(Builder $q) => $q->where('user_id', $this->user->id))
             ->withCount('plays')
@@ -178,9 +245,24 @@ class Recommendation
             ->limit($this->limit)
             ->get()
             ->toBase()
-            ->map(fn(Track $track) => $this->item($track, $genres->contains($track->genre_id)
-                ? 'genre:' . $track->genre?->slug
-                : 'artist'));
+            ->map(fn(Track $track) => $this->item($track, $this->reason($track, $genres, $moods)));
+    }
+
+    /**
+     * Why a track was picked: its genre, a shared mood, or its artist.
+     *
+     * @param  list<Mood>  $moods
+     */
+    protected function reason(Track $track, Collection $genres, array $moods): string
+    {
+        $mood = collect($moods)
+            ->first(fn(Mood $mood) => in_array($mood->value, $track->moods ?? [], true));
+
+        return match (true) {
+            $genres->contains($track->genre_id) => 'genre:' . $track->genre?->slug,
+            $mood !== null => 'mood:' . $mood->value,
+            default => 'artist',
+        };
     }
 
     /**

@@ -35,7 +35,9 @@ Topics are moods, feelings and music subjects like Soulful, Heartbreak, Live mus
 | `GET /api/topics` | Topics, most picked first. Takes `search` and `limit`. |
 | `POST /api/topics` | Adds a topic by `title`, or returns the one with the same name. |
 
-Interests curate what people hear. `GET /api/tracks?filters=for_you` (and `for_you` on `GET /api/explore`, the home page's "Made for you" shelf) returns tracks in a picked genre, on a release tagged with a picked topic, or with a picked topic as a word in the title. The player's up-next queue plays those before unrelated tracks.
+Interests curate what people hear. `GET /api/tracks?filters=for_you` (and `for_you` on `GET /api/explore`, the home page's "Made for you" shelf) returns tracks in a picked genre, on a release tagged with a picked topic, with a picked topic as a word in the title, or carrying one of the person's moods. Genre and topic matches come first, then the tracks sharing the most moods, then the most streamed. The player's up-next queue plays those before unrelated tracks.
+
+A person's moods (`users.moods`, up to five) are the three moods the tracks they played or liked in the last 180 days carry most, then the moods of their mood topics (Peace and Calm are calm, Love and Romance are romantic; the map is `Mood::topics()`). `App\Services\Recommendation` saves them each time it refreshes recommendations, and again when the person changes their topics. Recommended tracks include unheard tracks in those moods. Up next also plays tracks in the seed's genre that share one of its moods with the related ones, and tracks sharing the seed's moods right after its label.
 
 ## Two-factor sign-in
 

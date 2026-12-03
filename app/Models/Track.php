@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Contracts\CanBeTakenDown;
+use App\Enums\Mood;
 use App\Enums\TrackOrigin;
 use App\Jobs\FingerprintTrack;
 use App\Jobs\MeasureDuration;
@@ -540,13 +541,15 @@ class Track extends Model implements CanBeTakenDown
 
     /**
      * Tracks matching the user's interests: in a genre they picked, on a
-     * release tagged with a topic they picked, or titled with one of those
-     * topics. Most streamed first.
+     * release tagged with a topic they picked, titled with one of those
+     * topics, or carrying a mood they listen to. Tracks matching a genre or
+     * topic and the most moods come first, then the most streamed.
      */
     public function scopeForYou(Builder $query, User $user): void
     {
         $query
             ->whereRaw(self::interestsSql(), self::interestsBindings($user))
+            ->orderByRaw(self::interestsRankSql() . ' desc', self::interestsBindings($user))
             ->orderByDesc('streams')
             ->orderByDesc('tracks.id');
     }
@@ -556,6 +559,32 @@ class Track extends Model implements CanBeTakenDown
      */
     public static function interestsSql(): string
     {
+        return '(' . self::pickedSql() . ' or ' . self::userMoodsSql() . ' > 0)';
+    }
+
+    /**
+     * @return list<int>
+     */
+    public static function interestsBindings(User $user): array
+    {
+        return [$user->id, $user->id, $user->id, $user->id];
+    }
+
+    /**
+     * How well a track matches the user: a picked genre or topic counts
+     * more than any number of shared moods.
+     */
+    public static function interestsRankSql(): string
+    {
+        return '((case when ' . self::pickedSql() . ' then ' . (count(Mood::cases()) + 1) . ' else 0 end) + ' . self::userMoodsSql() . ')';
+    }
+
+    /**
+     * In a genre the user picked, on a release tagged with a topic they
+     * picked, or titled with one of those topics.
+     */
+    protected static function pickedSql(): string
+    {
         return '(tracks.genre_id in (select genre_id from genre_user where genre_user.user_id = ?)'
             . ' or exists (select 1 from release_topic join topic_user on topic_user.topic_id = release_topic.topic_id'
             . ' where release_topic.release_id = tracks.release_id and topic_user.user_id = ?)'
@@ -564,11 +593,12 @@ class Track extends Model implements CanBeTakenDown
     }
 
     /**
-     * @return list<int>
+     * How many of the user's moods the track carries.
      */
-    public static function interestsBindings(User $user): array
+    protected static function userMoodsSql(): string
     {
-        return [$user->id, $user->id, $user->id];
+        return '(select count(*) from users cross join lateral jsonb_array_elements_text(users.moods) as liked(mood)'
+            . ' where users.id = ? and tracks.moods @> jsonb_build_array(liked.mood))';
     }
 
     public function scopeUserCollabs(Builder $query, User|string $user, ?string $period = 'years_2'): void

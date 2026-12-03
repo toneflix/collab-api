@@ -8,7 +8,9 @@ use App\Models\Genre;
 use App\Models\Release;
 use App\Models\Topic;
 use App\Models\Track;
+use App\Models\TrackPlay;
 use App\Models\User;
+use App\Services\Recommendation;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
@@ -372,5 +374,86 @@ class InterestsTest extends TestCase
             [...$tagged->tracks->pluck('id'), ...$titled->tracks->pluck('id')],
             $ids->all(),
         );
+    }
+
+    public function test_for_you_adds_tracks_in_the_moods_the_user_listens_to(): void
+    {
+        $liked = Genre::factory()
+            ->create();
+        $other = Genre::factory()
+            ->create();
+        $user = User::factory()
+            ->create();
+
+        $user->interests()->attach($liked);
+
+        $plain = $this->makeRelease($liked)->tracks->first();
+        $calmLiked = $this->makeRelease($liked)->tracks->first();
+        $calm = $this->makeRelease($other)->tracks->first();
+        $dark = $this->makeRelease($other)->tracks->first();
+        $heard = $this->makeRelease($other)->tracks->first();
+
+        $calmLiked->forceFill(['moods' => ['calm']])->saveQuietly();
+        $calm->forceFill(['moods' => ['calm']])->saveQuietly();
+        $dark->forceFill(['moods' => ['dark']])->saveQuietly();
+        $heard->forceFill(['moods' => ['calm', 'dreamy']])->saveQuietly();
+
+        TrackPlay::query()
+            ->create(['track_id' => $heard->id, 'user_id' => $user->id, 'played_on' => today(), 'seconds' => 120]);
+
+        (new Recommendation($user))->refreshMoods();
+
+        $this->assertSame(['calm', 'dreamy'], $user->fresh()->moods);
+
+        $this->onlyTheseReleases();
+
+        Sanctum::actingAs($user);
+
+        $ids = collect($this->getJson('/api/tracks?filters=for_you')->assertOk()->json('data'))
+            ->pluck('id');
+
+        $this->assertSame([$calmLiked->id, $plain->id], $ids->take(2)->all());
+        $this->assertEqualsCanonicalizing([$calmLiked->id, $plain->id, $calm->id, $heard->id], $ids->all());
+        $this->assertNotContains($dark->id, $ids);
+    }
+
+    public function test_interest_topics_give_the_user_their_moods(): void
+    {
+        $user = User::factory()
+            ->create();
+        $topics = Topic::query()
+            ->whereIn('slug', ['peace', 'romance', 'vinyl'])
+            ->pluck('id');
+
+        Sanctum::actingAs($user);
+
+        $this->putJson('/api/account/interests', ['topics' => $topics->all()])
+            ->assertAccepted();
+
+        $this->assertEqualsCanonicalizing(['calm', 'romantic'], $user->fresh()->moods);
+    }
+
+    public function test_up_next_plays_tracks_sharing_the_seed_moods_early(): void
+    {
+        $genre = Genre::factory()
+            ->create();
+        $other = Genre::factory()
+            ->create();
+
+        $seed = $this->makeRelease($genre)->tracks->first();
+        $sameGenre = $this->makeRelease($genre)->tracks->first();
+        $sameMood = $this->makeRelease($other)->tracks->first();
+        $this->makeRelease($other, 3);
+
+        $seed->forceFill(['moods' => ['epic', 'tense']])->saveQuietly();
+        $sameGenre->forceFill(['moods' => ['tense']])->saveQuietly();
+        $sameMood->forceFill(['moods' => ['epic']])->saveQuietly();
+
+        $this->onlyTheseReleases();
+
+        $ids = collect($this->getJson("/api/playlist?limit=10&similar_to={$seed->id}")->assertOk()->json('data'))
+            ->pluck('id');
+
+        $this->assertSame([$sameGenre->id, $sameMood->id], $ids->take(2)->all());
     }
 }
