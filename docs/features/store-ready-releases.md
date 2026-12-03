@@ -13,7 +13,7 @@ Releases carry the details music stores ask for, so they can later go out throug
 | `iswc` | track | Like `T-034.524.680-1`, checked by its check digit |
 | `contributors` | track | `{name, role}` in order; roles in `App\Enums\ContributorRole` |
 
-Codes are stored upper case without separators (`App\Services\Releases\StoreCodes`). The release form sends tracks' `contributors` only when it edits them; leaving the key out keeps what the track has.
+Codes are stored upper case without separators (`App\Services\Releases\StoreCodes`). The release form sends tracks' `contributors` only when it edits them; leaving the key out keeps what the track has, and an empty value clears them.
 
 ## Readiness
 

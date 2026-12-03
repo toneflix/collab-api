@@ -136,6 +136,21 @@ class StoreReadyReleaseTest extends TestCase
             ->count());
     }
 
+    public function test_an_empty_credits_field_clears_them(): void
+    {
+        Sanctum::actingAs($this->owner);
+
+        $this->track->setContributors([['name' => 'Ada Obi', 'role' => 'composer']]);
+
+        $this
+            ->putJson("/api/creator/releases/{$this->release->id}", $this->form([], ['contributors' => '']))
+            ->assertAccepted();
+
+        $this->assertSame(0, $this->track
+            ->contributors()
+            ->count());
+    }
+
     public function test_bad_codes_and_roles_are_refused(): void
     {
         Sanctum::actingAs($this->owner);
