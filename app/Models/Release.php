@@ -8,6 +8,7 @@ use App\Models\Scopes\HideDeactivatedAccounts;
 use App\Models\Scopes\RestrictBlockedUserScope;
 use App\Services\Ai\Video\Canvases;
 use App\Services\Ai\Video\MusicVideos;
+use App\Services\Releases\StoreCodes;
 use App\Traits\HasAiReviews;
 use App\Traits\HasLikedScope;
 use App\Traits\Metricable;
@@ -57,8 +58,7 @@ class Release extends Model implements CanBeTakenDown
      */
     protected $fillable = [
         'slug',
-        'isrc',
-        'iswc',
+        'upc',
         'title',
         'version',
         'image',
@@ -76,6 +76,9 @@ class Release extends Model implements CanBeTakenDown
         'contains_music',
         'price',
         'downloadable',
+        'pline',
+        'cline',
+        'language',
     ];
 
     /**
@@ -148,6 +151,16 @@ class Release extends Model implements CanBeTakenDown
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    /**
+     * The release's barcode, kept as digits only.
+     */
+    protected function upc(): Attribute
+    {
+        return Attribute::make(
+            set: fn(?string $value) => StoreCodes::normalize($value),
+        );
     }
 
     public function isRetired(): bool

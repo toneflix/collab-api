@@ -40,7 +40,7 @@ class ReleaseResource extends JsonResource
             'genre' => $this->when($with->contains('genre'), fn() => new GenreResource($this->genre)),
             'topics' => $this->when($with->contains('topics'), fn() => new TopicCollection($this->topics)),
             'tracks' => $this->when($with->contains('tracks'), function () {
-                $this->resource->loadMissing('tracks.featured');
+                $this->resource->loadMissing(['tracks.featured', 'tracks.contributors']);
 
                 $tracks = $this->tracks;
 
@@ -79,9 +79,10 @@ class ReleaseResource extends JsonResource
             ]),
             'tracksCount' => $this->tracks_count,
             'commentsCount' => $this->when($with->contains('comments_count'), fn() => $this->comments()->count()),
-            'isrc' => $this->isrc,
-            'iswc' => $this->iswc,
+            'upc' => $this->upc,
             'pline' => $this->pline,
+            'cline' => $this->cline,
+            'language' => $this->language,
             'label' => $this->record_label,
             'explicit' => $this->explicit,
             'downloadable' => $this->downloadable,

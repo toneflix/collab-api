@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Contracts\CanBeTakenDown;
+use App\Enums\ContributorRole;
 use App\Enums\TrackOrigin;
 use App\Jobs\FingerprintTrack;
 use App\Jobs\MeasureDuration;
@@ -12,6 +13,7 @@ use App\Jobs\TagStyle;
 use App\Jobs\TranscribeTrack;
 use App\Models\Scopes\HideDeactivatedAccounts;
 use App\Services\Artists\FeaturedArtists;
+use App\Services\Releases\StoreCodes;
 use App\Services\Releases\TrackOrigins;
 use App\Traits\HasAiReviews;
 use App\Traits\HasAudioTags;
@@ -25,6 +27,7 @@ use BeyondCode\Comments\Traits\HasComments;
 use Illuminate\Database\Eloquent\Attributes\ScopedBy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\AsCollection;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -77,6 +80,9 @@ class Track extends Model implements CanBeTakenDown
         'project_track_id',
         'stems_price',
         'open_download',
+        'isrc',
+        'iswc',
+        'language',
     ];
 
     /**
@@ -325,6 +331,65 @@ class Track extends Model implements CanBeTakenDown
         });
 
         $this->unsetRelation('featured');
+    }
+
+    /**
+     * The people credited on the track by role, in the order they're listed.
+     */
+    public function contributors(): HasMany
+    {
+        return $this
+            ->hasMany(TrackContributor::class)
+            ->orderBy('position')
+            ->orderBy('id');
+    }
+
+    /**
+     * Replace the track's contributors with these, in order.
+     *
+     * @param  list<array{name: string, role: string}>  $contributors
+     */
+    public function setContributors(array $contributors): void
+    {
+        $rows = collect($contributors)
+            ->take(TrackContributor::LIMIT)
+            ->values()
+            ->map(fn(array $contributor, int $i) => [
+                'name' => trim($contributor['name']),
+                'role' => ContributorRole::from($contributor['role']),
+                'position' => $i,
+            ]);
+
+        DB::transaction(function () use ($rows) {
+            $this
+                ->contributors()
+                ->delete();
+            $this
+                ->contributors()
+                ->createMany($rows);
+        });
+
+        $this->unsetRelation('contributors');
+    }
+
+    /**
+     * The recording code, kept without separators.
+     */
+    protected function isrc(): Attribute
+    {
+        return Attribute::make(
+            set: fn(?string $value) => StoreCodes::normalize($value),
+        );
+    }
+
+    /**
+     * The musical work code, kept without separators.
+     */
+    protected function iswc(): Attribute
+    {
+        return Attribute::make(
+            set: fn(?string $value) => StoreCodes::normalize($value),
+        );
     }
 
     /**

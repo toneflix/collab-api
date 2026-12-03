@@ -5,6 +5,7 @@ namespace App\Services\Releases;
 use App\Models\Artist;
 use App\Models\ProjectCollaborator;
 use App\Models\Track;
+use App\Models\TrackContributor;
 use Illuminate\Support\Collection;
 
 /**
@@ -87,6 +88,24 @@ class TrackCredits
     }
 
     /**
+     * The people credited on the track by role.
+     *
+     * @return list<array{name: string, role: string}>
+     */
+    public function contributors(): array
+    {
+        return $this->track
+            ->contributors()
+            ->limit(TrackContributor::LIMIT)
+            ->get()
+            ->map(fn(TrackContributor $contributor) => [
+                'name' => $contributor->name,
+                'role' => $contributor->role->title(),
+            ])
+            ->all();
+    }
+
+    /**
      * Rights details from the release, leaving out the ones not filled in.
      *
      * @return array<string, string>
@@ -99,7 +118,8 @@ class TrackCredits
             'composer' => $release?->composer,
             'publisher' => $release?->publisher,
             'recordLabel' => $release?->record_label,
-            'isrc' => $release?->isrc,
+            'isrc' => $this->track->isrc,
+            'iswc' => $this->track->iswc,
             'releaseDate' => $release?->release_date?->toDateString(),
             'genre' => $this->track->genre?->title,
         ])

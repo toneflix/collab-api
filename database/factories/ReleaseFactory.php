@@ -21,22 +21,13 @@ class ReleaseFactory extends Factory
      */
     public function definition(): array
     {
-        $one = rand(1, 9);
-        $sev = rand(0000001, 9999999);
-        $ran = Random::string(3, false, true, false, false);
-        $ran1 = Random::string(1, false, true, false, false);
         $lets = Random::string(3, false, true, false, false);
-
-        $thr1 = rand(001, 999);
-        $thr2 = rand(001, 999);
-        $thr3 = rand(001, 999);
 
         return [
             'slug' => $this->faker->slug,
-            'isrc' => "{$ran}{$one}{$ran1}{$sev}",
-            'iswc' => "T-{$thr1}.{$thr2}.{$thr3}-$one",
             'title' => ucwords($this->faker->words(rand(2, 4), true)),
             'pline' => date('Y') . " $lets Music Limited",
+            'cline' => date('Y') . " $lets Music Limited",
             'draft' => false,
             'image' => $this->faker->imageUrl(480, 480, 'album', true),
             'privacy' => 'public',

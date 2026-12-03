@@ -58,8 +58,7 @@ class ReleaseAlbum implements AgentAction
         $release->publisher = $label;
         $release->record_label = $label;
         $release->pline = '℗ ' . now()->year . ' ' . $label;
-        $release->isrc = '';
-        $release->iswc = '';
+        $release->cline = '© ' . now()->year . ' ' . $label;
         $release->draft = ! $publish;
         $release->privacy = 'public';
         $release->explicit = false;
