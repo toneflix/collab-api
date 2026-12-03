@@ -11,6 +11,7 @@ Each project track opens in a multitrack editor at `/studio/projects/:project/tr
 - **Beat grid** with BPM and meter, for snapping and for instruments.
 - **Automation**: volume and pan curves per stem, drawn in a lane under it. Saved in the stem's `meta.automation` as JSON text and heard in every mix.
 - **Markers and tempo changes**: named points like Verse or Chorus, and tempo or meter changes from a bar. Saved with the track as `arrangement` JSON text (`{ markers, tempo }`, kept in the track's `meta.arrangement`).
+- **Buses and sends**: the mixer's buses (each with its own volume, pan, mute, solo and effects), stems played into a bus, and sends from stems or buses to buses, before or after the fader. Saved with the track as `mixer` JSON text (`{ buses, tracks }`, kept in the track's `meta.mixer`) and heard in every mix.
 - **Version history**: earlier versions of the track can be restored. How long they are kept is the plan's `history_days`, and `studio:prune-history` deletes older ones.
 - **Side panels**: AI tools, history and sounds. On desktop they dock beside the editor, one at a time; on smaller screens they open as a sheet.
 - **Region messages**: select part of the timeline and start a conversation about it. Opening the message highlights the region for whoever reads it.

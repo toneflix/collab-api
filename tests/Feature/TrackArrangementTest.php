@@ -75,6 +75,33 @@ class TrackArrangementTest extends TestCase
         $this->assertSame($arrangement, $this->track->fresh()->meta['arrangement']);
     }
 
+    public function test_buses_and_routes_are_saved_with_the_track(): void
+    {
+        $mixer = json_encode([
+            'buses' => [['id' => 'bus1', 'name' => 'Reverb', 'settings' => ['volume' => 0.8], 'effects' => '[]']],
+            'tracks' => ['stem-1' => ['output' => 'bus1', 'sends' => [['bus' => 'bus1', 'level' => 0.5]]]],
+        ]);
+
+        $this
+            ->save(['mixer' => $mixer])
+            ->assertAccepted()
+            ->assertJsonPath('data.mixer', $mixer);
+
+        $this->assertSame($mixer, $this->track->fresh()->meta['mixer']);
+
+        $this
+            ->save(['title' => 'Song'])
+            ->assertJsonPath('data.mixer', $mixer);
+    }
+
+    public function test_a_mixer_that_is_not_json_is_refused(): void
+    {
+        $this
+            ->save(['mixer' => '{buses'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('mixer');
+    }
+
     public function test_an_arrangement_that_is_not_json_is_refused(): void
     {
         $this
