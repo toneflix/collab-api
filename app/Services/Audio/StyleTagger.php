@@ -18,18 +18,19 @@ use Illuminate\Support\Str;
 
 /**
  * Saves the moods and suggested genre of released tracks and project tracks.
- * Moods come from the audio, with the lyrics as a second opinion. Detected
+ * Moods come from the audio, with the lyrics as a second opinion. The genre
+ * blends the text prompts with the genres learned from the catalog. Detected
  * moods never replace ones a creator set, the creator's genre is never
  * changed, and a project track's tags pass on to draft tracks released
  * from it.
  */
 class StyleTagger
 {
-    /**
-     * The top genre is only suggested when it scores at least this. Zero-shot
-     * genre is right about half the time at this level, so it stays a hint.
-     */
+    /** The top genre is only suggested when it scores at least this */
     public const GENRE_MIN = 0.5;
+
+    /** How much the learned genres count against the text prompts */
+    public const LEARNED_WEIGHT = 0.7;
 
     /** Moods scoring less than this are left out */
     public const MOOD_MIN = 0.15;
@@ -46,6 +47,7 @@ class StyleTagger
         protected StyleModel $model,
         protected TrackAudio $audio,
         protected LyricModel $writer,
+        protected GenreProfiles $profiles,
     ) {}
 
     /**
@@ -76,22 +78,51 @@ class StyleTagger
         ];
 
         try {
-            $scores = $this->model->score($local, (float) $owner->duration, $labels);
+            $reading = $this->model->read($local, (float) $owner->duration, $labels);
         } finally {
             @unlink($local);
         }
 
-        $genreScores = collect($scores['genre'] ?? [])
+        $genreScores = collect($reading->scores['genre'] ?? [])
             ->sortDesc()
-            ->take(5)
+            ->take(GenreProfiles::KEEP)
             ->map(fn(float $score) => round($score, 4));
+
+        $this->embed($owner, $reading->embedding);
 
         $this->save($owner, [
             'genre' => $genreScores->all(),
-            'mood' => collect($scores['mood'] ?? [])
+            'learned' => $this->profiles->scores($reading->embedding),
+            'mood' => collect($reading->scores['mood'] ?? [])
                 ->map(fn(float $score) => round($score, 4))
                 ->all(),
             'lyrics' => $this->lyricMoods($owner),
+        ]);
+
+        return true;
+    }
+
+    /**
+     * Score a heard song against the genres learned since, without listening
+     * again. Returns false when the song has no embedding.
+     */
+    public function relearn(Track|ProjectTrack $owner): bool
+    {
+        $vector = $owner->styleEmbedding?->vector;
+
+        if (! $vector || ! $owner->style_scores) {
+            return false;
+        }
+
+        $learned = $this->profiles->scores($vector);
+
+        if ($learned === ($owner->style_scores['learned'] ?? [])) {
+            return true;
+        }
+
+        $this->save($owner, [
+            ...$owner->style_scores,
+            'learned' => $learned,
         ]);
 
         return true;
@@ -194,13 +225,24 @@ class StyleTagger
     }
 
     /**
-     * The genre a scored song sounds like, when the model is sure enough.
+     * The genre a scored song sounds like, when the text prompts and the
+     * learned genres together are sure enough.
      *
      * @param  array<string, mixed>  $scores
      */
     public function genre(array $scores): ?int
     {
-        $top = collect((array) ($scores['genre'] ?? []))
+        $heard = collect((array) ($scores['genre'] ?? []));
+        $learned = collect((array) ($scores['learned'] ?? []));
+        $weight = $learned->isNotEmpty() ? self::LEARNED_WEIGHT : 0;
+
+        $top = $heard
+            ->keys()
+            ->merge($learned->keys())
+            ->unique()
+            ->mapWithKeys(fn($id) => [
+                $id => (1 - $weight) * (float) $heard->get($id, 0) + $weight * (float) $learned->get($id, 0),
+            ])
             ->sortDesc()
             ->take(1);
 
@@ -240,6 +282,23 @@ class StyleTagger
             ->map(fn(Mood $mood) => $mood->value)
             ->values()
             ->all();
+    }
+
+    /**
+     * Keep the song's embedding, so the genres can be learned from it and
+     * scored again later.
+     *
+     * @param  list<float>|null  $vector
+     */
+    protected function embed(Track|ProjectTrack $owner, ?array $vector): void
+    {
+        if (! $vector) {
+            return;
+        }
+
+        $owner
+            ->styleEmbedding()
+            ->updateOrCreate([], ['vector' => $vector]);
     }
 
     /**
@@ -294,5 +353,7 @@ class StyleTagger
         $to->style_scores = $from->style_scores;
         $to->styled_at = $from->styled_at;
         $to->saveQuietly();
+
+        $this->embed($to, $from->styleEmbedding?->vector);
     }
 }

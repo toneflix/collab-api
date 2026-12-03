@@ -10,13 +10,16 @@ use App\Jobs\TagStyle;
 use App\Jobs\TranscribeTrack;
 use App\Models\Artist;
 use App\Models\Genre;
+use App\Models\GenreStyleProfile;
 use App\Models\Lyric;
 use App\Models\Project;
 use App\Models\ProjectTrack;
 use App\Models\Release;
+use App\Models\StyleEmbedding;
 use App\Models\Track;
 use App\Models\User;
 use App\Services\Ai\AiSettings;
+use App\Services\Audio\GenreProfiles;
 use App\Services\Audio\StyleTagger;
 use App\Services\Composer\Ai\LyricModel;
 use App\Services\Lyrics\Lyrics;
@@ -51,6 +54,9 @@ class StyleTagsTest extends TestCase
 
     /** What the fake model answers for moods */
     protected array $moodScores = ['happy' => 0.5, 'playful' => 0.25, 'calm' => 0.1];
+
+    /** The embedding the fake model sends back, if any */
+    protected ?array $embedding = null;
 
     /** What the fake lyric model answers */
     protected string $lyricAnswer = '';
@@ -131,7 +137,11 @@ class StyleTagsTest extends TestCase
                 return Http::response([
                     'id' => 'p1',
                     'status' => 'succeeded',
-                    'output' => ['genre' => $genres->all(), 'mood' => $moods->all()],
+                    'output' => array_filter([
+                        'genre' => $genres->all(),
+                        'mood' => $moods->all(),
+                        'embedding' => $this->embedding,
+                    ]),
                     'error' => null,
                 ]);
             },
@@ -230,6 +240,8 @@ class StyleTagsTest extends TestCase
         $this->assertNull($tagger->genre(['genre' => [4 => 0.25, 9 => 0.2]]));
         $this->assertNull($tagger->genre(['genre' => [4 => 0.45, 9 => 0.2]]));
         $this->assertSame(4, $tagger->genre(['genre' => [9 => 0.2, 4 => 0.55]]));
+        $this->assertSame(7, $tagger->genre(['genre' => [4 => 0.6], 'learned' => [7 => 0.9, 4 => 0.1]]));
+        $this->assertNull($tagger->genre(['genre' => [4 => 0.6], 'learned' => [7 => 0.6, 4 => 0.4]]));
         $this->assertSame([], $tagger->moods(['mood' => ['happy' => 0.1, 'sad' => 0.12]]));
         $this->assertSame(
             ['sad', 'happy', 'calm'],
@@ -328,6 +340,104 @@ class StyleTagsTest extends TestCase
         $this->putJson("/api/creator/projects/{$projectTrack->project_id}/tracks/{$projectTrack->id}/moods", ['moods' => ['epic']])
             ->assertAccepted();
         $this->assertSame(['epic'], $draft->fresh()->moods);
+    }
+
+    public function test_heard_songs_keep_their_embedding_and_pass_it_on(): void
+    {
+        $this->embedding = $this->vector(0);
+        $projectTrack = $this->projectTrack();
+        $projectTrack->preview = $this->song();
+        $projectTrack->saveQuietly();
+        $draft = $this->release(['project_track_id' => $projectTrack->id], draft: true);
+
+        $this->tag($projectTrack);
+
+        $this->assertEquals($this->embedding, $projectTrack->styleEmbedding()->first()?->vector);
+        $this->assertEquals($this->embedding, $draft->styleEmbedding()->first()?->vector);
+
+        $draft->delete();
+        $this->assertFalse(StyleEmbedding::query()->whereMorphedTo('embeddable', $draft)->exists());
+    }
+
+    public function test_genres_are_learned_from_the_catalog_and_lead_the_suggestion(): void
+    {
+        $afro = Genre::factory()
+            ->create(['title' => 'Afro ' . Str::random(6)]);
+        $jazz = Genre::factory()
+            ->create(['title' => 'Jazz ' . Str::random(6)]);
+
+        foreach ([$afro->id => 1, $jazz->id => 2] as $genreId => $axis) {
+            for ($i = 0; $i < GenreProfiles::MIN_SAMPLES; $i++) {
+                $this->heardTrack($genreId, $this->vector($axis, $i / 100));
+            }
+        }
+
+        // Heard before learning: the text prompts alone suggest the heard genre.
+        $this->embedding = $this->vector(1);
+        $early = $this->release(['audio' => $this->song()]);
+        $this->tag($early);
+        $this->assertSame($this->heard->id, $early->fresh()->suggested_genre_id);
+
+        $this->artisan('tags:learn-genres')
+            ->expectsOutputToContain('Learned 2 genres from ' . (2 * GenreProfiles::MIN_SAMPLES) . ' tracks.')
+            ->assertSuccessful();
+
+        $this->assertSame(GenreProfiles::MIN_SAMPLES, GenreStyleProfile::query()->where('genre_id', $afro->id)->value('samples'));
+        $this->assertSame($afro->id, $early->fresh()->suggested_genre_id);
+
+        $this->embedding = $this->vector(2);
+        $late = $this->release(['audio' => $this->song()]);
+        $this->tag($late);
+        $this->assertSame($jazz->id, $late->fresh()->suggested_genre_id);
+        $this->assertSame($this->chosen->id, $late->fresh()->genre_id);
+    }
+
+    public function test_genres_with_too_few_tracks_are_not_learned(): void
+    {
+        $sparse = Genre::factory()
+            ->create(['title' => 'Sparse ' . Str::random(6)]);
+
+        GenreStyleProfile::query()
+            ->create(['genre_id' => $sparse->id, 'centroid' => $this->vector(3), 'samples' => 20]);
+
+        $this->heardTrack($sparse->id, $this->vector(3));
+
+        $this->artisan('tags:learn-genres')
+            ->assertSuccessful();
+
+        $this->assertFalse(GenreStyleProfile::query()->where('genre_id', $sparse->id)->exists());
+        $this->assertSame([], app(GenreProfiles::class)->scores($this->vector(3)));
+    }
+
+    /**
+     * A unit vector along one axis, leaning a little towards the next one.
+     *
+     * @return list<float>
+     */
+    protected function vector(int $axis, float $lean = 0.0): array
+    {
+        $vector = array_fill(0, 512, 0.0);
+        $vector[$axis] = 1.0;
+        $vector[$axis + 1] = $lean;
+        $length = sqrt(1 + $lean * $lean);
+
+        return array_map(fn(float $value) => $value / $length, $vector);
+    }
+
+    /**
+     * A released track in a genre, already heard as the given embedding.
+     *
+     * @param  list<float>  $vector
+     */
+    protected function heardTrack(int $genreId, array $vector): Track
+    {
+        $track = $this->release(['genre_id' => $genreId, 'style_scores' => ['genre' => [$genreId => 0.3]], 'styled_at' => now()]);
+
+        $track
+            ->styleEmbedding()
+            ->create(['vector' => $vector]);
+
+        return $track;
     }
 
     public function test_tracks_filter_by_mood(): void

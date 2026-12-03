@@ -209,6 +209,9 @@ class Track extends Model implements CanBeTakenDown
             $model
                 ->lyric()
                 ->delete();
+            $model
+                ->styleEmbedding()
+                ->delete();
         });
 
         static::saved(function (self $model) {

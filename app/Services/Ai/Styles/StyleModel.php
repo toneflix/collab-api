@@ -22,14 +22,16 @@ class StyleModel
 
     public function __construct(protected Fingerprinter $fingerprinter) {}
 
+    /** Length of the embedding the model sends back */
+    public const DIMENSIONS = 512;
+
     /**
-     * Score the audio against each group of labels. Every group's scores add
-     * up to 1.
+     * Score the audio against each group of labels and embed it. Every
+     * group's scores add up to 1.
      *
      * @param  array<string, array<int|string, string>>  $labels  group => [key => prompt]
-     * @return array<string, array<int|string, float>>
      */
-    public function score(string $path, float $duration, array $labels): array
+    public function read(string $path, float $duration, array $labels): StyleReading
     {
         $model = AiSettings::styleModel();
 
@@ -55,12 +57,18 @@ class StyleModel
 
         $output = (array) $prediction['output'];
 
-        return collect($labels)
+        $scores = collect($labels)
             ->map(fn(array $prompts, string $group) => collect((array) ($output[$group] ?? []))
                 ->only(array_map('strval', array_keys($prompts)))
                 ->map(fn($score) => (float) $score)
                 ->all())
             ->all();
+
+        $embedding = is_array($output['embedding'] ?? null) && count($output['embedding']) === self::DIMENSIONS
+            ? array_map('floatval', array_values($output['embedding']))
+            : null;
+
+        return new StyleReading($scores, $embedding);
     }
 
     /**
