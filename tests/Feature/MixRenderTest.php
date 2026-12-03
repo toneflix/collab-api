@@ -187,6 +187,7 @@ class MixRenderTest extends TestCase
             ->assertJsonPath('data.mixVolume', 0.8)
             ->assertJsonPath('data.stems.0.title', 'Lead')
             ->assertJsonPath('data.stems.0.meta.gain', 0.5)
+            ->assertJsonPath('data.mixer', '')
             ->assertJsonPath('plugins', false);
 
         $this

@@ -25,6 +25,7 @@ class MixRenderResource extends JsonResource
             'timeSignature' => (string) ($this->meta['timeSignature'] ?? '4/4'),
             'mixVolume' => MixPreview::masterVolume($this->resource),
             'masterEffects' => (string) ($this->meta['masterEffects'] ?? ''),
+            'mixer' => (string) ($this->meta['mixer'] ?? ''),
             'stems' => $this->stems
                 ->map(fn(ProjectTrackStem $stem) => [
                     'id' => $stem->id,

@@ -28,6 +28,7 @@ class StemRenderResource extends JsonResource
             'timeSignature' => (string) ($track->meta['timeSignature'] ?? '4/4'),
             'mixVolume' => 1,
             'masterEffects' => '',
+            'mixer' => '',
             'stems' => [
                 [
                     'id' => $this->id,
