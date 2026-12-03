@@ -113,14 +113,13 @@ class TrackMenuTest extends TestCase
             'user_id' => $owner->id,
             'record_label' => 'Night Owl Records',
             'composer' => 'Ada Vox',
-            'isrc' => 'NG-TF1-26-00001',
             'publisher' => null,
         ]);
         $track = $release->tracks->first();
         $producer = Artist::factory()
             ->create(['name' => 'Beat Smith']);
 
-        $track->update(['project_track_id' => $projectTrack->id]);
+        $track->update(['project_track_id' => $projectTrack->id, 'isrc' => 'NG-TF1-26-00001']);
         $track
             ->artists()
             ->attach($producer->id, ['type' => 'producer']);
@@ -138,7 +137,7 @@ class TrackMenuTest extends TestCase
             ->assertJsonPath('data.collaborators.0.role', 'Vocals')
             ->assertJsonPath('data.details.recordLabel', 'Night Owl Records')
             ->assertJsonPath('data.details.composer', 'Ada Vox')
-            ->assertJsonPath('data.details.isrc', 'NG-TF1-26-00001')
+            ->assertJsonPath('data.details.isrc', 'NGTF12600001')
             ->assertJsonMissingPath('data.details.publisher');
     }
 

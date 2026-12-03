@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Creator;
 
+use App\Enums\ContributorRole;
 use App\Enums\Feature;
 use App\Enums\HttpStatus;
 use App\Http\Controllers\Controller;
@@ -10,12 +11,16 @@ use App\Http\Resources\ReleaseResource;
 use App\Models\Project;
 use App\Models\Release;
 use App\Models\Track;
+use App\Models\TrackContributor;
+use App\Rules\StoreCode;
 use App\Services\Artists\FeaturedArtists;
 use App\Services\Limits;
 use App\Services\Releases\ReleaseVersions;
+use App\Services\Releases\StoreCodes;
 use App\Services\Reputation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Validation\Rule;
 use Toneflix\LaravelFileable\Media;
 
 class ReleaseController extends Controller
@@ -52,10 +57,11 @@ class ReleaseController extends Controller
         $request->merge(['release_date', $request->input('releaseDate', now())]);
         $this->topicsFromString($request);
 
+        $this->storeCodes($request);
+
         $this->validate($request, [
             'slug' => ['nullable', 'unique:releases,slug'],
-            'isrc' => ['nullable', 'string'],
-            'iswc' => ['nullable', 'string'],
+            ...$this->storeRules(null),
             'title' => ['required', 'string'],
             'version' => ['nullable', 'string', 'max:60'],
             'retire' => ['nullable', 'array'],
@@ -87,6 +93,8 @@ class ReleaseController extends Controller
             'release_date' => 'release date',
             'record_label' => 'record label',
             'contains_music' => 'contains music',
+            'upc' => 'UPC',
+            'cline' => 'C line',
         ]);
 
         Limits::for($this->user)->ensureCanCharge(Feature::SELL_RELEASES, $request->input('price'), 0, 'price');
@@ -109,8 +117,9 @@ class ReleaseController extends Controller
         $wasDraft = ! $release->exists || $release->draft;
 
         $release->slug = $request->input('slug');
-        $release->isrc = $request->input('isrc', '');
-        $release->iswc = $request->input('iswc', '');
+        $release->upc = $request->input('upc');
+        $release->cline = $request->input('cline');
+        $release->language = $request->input('language');
         $release->title = $request->input('title');
         $release->version = $request->input('version');
         $release->pline = $request->input('pline', '');
@@ -168,10 +177,11 @@ class ReleaseController extends Controller
         $request->merge(['release_date', $request->input('releaseDate', now())]);
         $this->topicsFromString($request);
 
+        $this->storeCodes($request);
+
         $this->validate($request, [
             'slug' => ['nullable', "unique:releases,slug,$id,id"],
-            'isrc' => ['nullable', 'string'],
-            'iswc' => ['nullable', 'string'],
+            ...$this->storeRules($release),
             'title' => ['required', 'string'],
             'pline' => ['nullable', 'string'],
             'draft' => ['nullable', 'boolean'],
@@ -205,6 +215,8 @@ class ReleaseController extends Controller
             'release_date' => 'release date',
             'record_label' => 'record label',
             'contains_music' => 'contains music',
+            'upc' => 'UPC',
+            'cline' => 'C line',
         ]);
 
         Limits::for($this->user)->ensureCanCharge(Feature::SELL_RELEASES, $request->input('price'), (float) $release->price, 'price');
@@ -221,8 +233,9 @@ class ReleaseController extends Controller
 
         $draft = $release->draft;
 
-        $release->isrc = $request->input('isrc', '');
-        $release->iswc = $request->input('iswc', '');
+        $release->upc = $request->input('upc', $release->upc);
+        $release->cline = $request->input('cline', $release->cline);
+        $release->language = $request->input('language', $release->language);
         $release->title = $request->input('title', $release->title);
         $release->version = $request->input('version', $release->version);
         $release->pline = $request->input('pline', '');
@@ -267,6 +280,59 @@ class ReleaseController extends Controller
     }
 
     /**
+     * Validation rules for the release's store codes and lines.
+     *
+     * @return array<string, list<mixed>>
+     */
+    protected function storeRules(?Release $release): array
+    {
+        return [
+            'upc' => [
+                'nullable',
+                'string',
+                new StoreCode(StoreCodes::UPC),
+                Rule::unique('releases', 'upc')
+                    ->ignore($release?->id),
+            ],
+            'cline' => ['nullable', 'string', 'max:255'],
+            'language' => ['nullable', 'string', 'regex:/^[a-z]{2,3}$/'],
+        ];
+    }
+
+    /**
+     * Read the UPC without separators, so it's checked as it will be kept.
+     */
+    protected function storeCodes(Request $request): void
+    {
+        if ($request->has('upc')) {
+            $request->merge(['upc' => StoreCodes::normalize($request->input('upc'))]);
+        }
+    }
+
+    /**
+     * Read each track's codes without separators.
+     */
+    protected function trackCodes(Request $request): void
+    {
+        $tracks = collect($request->input('tracks', []))
+            ->map(function ($track) {
+                if (! is_array($track)) {
+                    return $track;
+                }
+
+                foreach (['isrc', 'iswc'] as $code) {
+                    if (array_key_exists($code, $track)) {
+                        $track[$code] = StoreCodes::normalize($track[$code]);
+                    }
+                }
+
+                return $track;
+            });
+
+        $request->merge(['tracks' => $tracks->all()]);
+    }
+
+    /**
      * Form uploads send topics as one comma-separated value; read it as a list.
      */
     protected function topicsFromString(Request $request): void
@@ -295,6 +361,7 @@ class ReleaseController extends Controller
         }
 
         FeaturedArtists::prepare($request);
+        $this->trackCodes($request);
 
         ['tracks' => $tracks] = $this->validate($request, [
             'tracks.*.id' => ['nullable', 'required_without:tracks.*.project_track_id', 'exists:tracks,id'],
@@ -309,6 +376,12 @@ class ReleaseController extends Controller
             'tracks.*.project_track_id' => ['nullable', 'exists:project_tracks,id'],
             'tracks.*.stems_price' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
             'tracks.*.open_download' => ['nullable', 'boolean'],
+            'tracks.*.isrc' => ['nullable', 'string', new StoreCode(StoreCodes::ISRC)],
+            'tracks.*.iswc' => ['nullable', 'string', new StoreCode(StoreCodes::ISWC)],
+            'tracks.*.language' => ['nullable', 'string', 'regex:/^[a-z]{2,3}$/'],
+            'tracks.*.contributors' => ['nullable', 'array', 'max:' . TrackContributor::LIMIT],
+            'tracks.*.contributors.*.name' => ['required', 'string', 'max:120'],
+            'tracks.*.contributors.*.role' => ['required', 'string', Rule::enum(ContributorRole::class)],
             ...FeaturedArtists::rules('tracks.*.featured_ids'),
         ], [
             // 'tracks.*.id' => 'Invalid track.'
@@ -326,6 +399,12 @@ class ReleaseController extends Controller
             'tracks.*.stems_price' => 'stems price',
             'tracks.*.featured_ids' => 'featured artists',
             'tracks.*.featured_ids.*' => 'featured artist',
+            'tracks.*.isrc' => 'ISRC',
+            'tracks.*.iswc' => 'ISWC',
+            'tracks.*.language' => 'language',
+            'tracks.*.contributors' => 'credits',
+            'tracks.*.contributors.*.name' => 'name',
+            'tracks.*.contributors.*.role' => 'role',
         ]);
 
         $limits = Limits::for($this->user);
@@ -395,6 +474,10 @@ class ReleaseController extends Controller
                     }
 
                     $track->credit($form['artist_id'], $featured);
+
+                    if (array_key_exists('contributors', $form)) {
+                        $track->setContributors($form['contributors'] ?? []);
+                    }
 
                     // Saved quietly above, so the lyrics and tags from the studio are queued here.
                     if ($track->wasRecentlyCreated) {

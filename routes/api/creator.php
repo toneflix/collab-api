@@ -17,6 +17,7 @@ use App\Http\Controllers\Creator\ProjectTrackMixController;
 use App\Http\Controllers\Creator\ProjectTrackStemController;
 use App\Http\Controllers\Creator\ProjectTrackVersionController;
 use App\Http\Controllers\Creator\ReleaseController;
+use App\Http\Controllers\Creator\ReleaseReadinessController;
 use App\Http\Controllers\Creator\StyleTagController;
 use App\Http\Controllers\Creator\TrackCanvasController;
 use App\Http\Controllers\Creator\TrackController;
@@ -28,6 +29,7 @@ Route::middleware(['auth:sanctum'])
     ->name('creator.')
     ->group(function () {
         Route::put('releases/{release}/retirement', [ReleaseController::class, 'retirement'])->name('releases.retirement');
+        Route::get('releases/{release}/store-readiness', [ReleaseReadinessController::class, 'show'])->name('releases.store-readiness');
         Route::apiResource('releases', ReleaseController::class);
         Route::get('tracks', [TrackController::class, 'owned'])->name('tracks.owned');
         Route::apiResource('releases/{release}/tracks', TrackController::class)->names('releases.tracks');

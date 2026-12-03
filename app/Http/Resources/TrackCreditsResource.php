@@ -19,6 +19,7 @@ class TrackCreditsResource extends JsonResource
         return [
             'artists' => $this->artists(),
             'collaborators' => $this->collaborators(),
+            'contributors' => $this->contributors(),
             'details' => $this->details(),
         ];
     }

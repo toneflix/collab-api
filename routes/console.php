@@ -44,6 +44,12 @@ Schedule::command('agent:tick')
     ->everyMinute()
     ->withoutOverlapping();
 
+// Learn what each genre sounds like from the tracks filed under it.
+Schedule::command('tags:learn-genres')
+    ->weeklyOn(0, '05:00')
+    ->withoutOverlapping()
+    ->runInBackground();
+
 // Hold paid streams from listeners who mostly play one creator.
 Schedule::command('earnings:check-streams')
     ->dailyAt('02:30')

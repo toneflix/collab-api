@@ -109,6 +109,9 @@ class ProjectTrack extends Model
             $model
                 ->lyric()
                 ->delete();
+            $model
+                ->styleEmbedding()
+                ->delete();
             // Without the stream counts Track adds, which a subquery can't carry.
             $released = $model
                 ->releasedTracks()

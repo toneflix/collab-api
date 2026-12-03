@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\TrackContributor;
 use App\Services\Lyrics\LyricMatch;
 use App\Services\Releases\Downloads;
 use Illuminate\Http\Request;
@@ -101,6 +102,18 @@ class TrackResource extends JsonResource
                 fn() => $this->lyric ? LyricMatch::line($this->lyric, (string) $request->search) : null
             ),
             'description' => $this->description,
+            'isrc' => $this->isrc,
+            'iswc' => $this->iswc,
+            'language' => $this->language,
+            'contributors' => $this->whenLoaded(
+                'contributors',
+                fn() => $this->contributors
+                    ->map(fn(TrackContributor $contributor) => [
+                        'name' => $contributor->name,
+                        'role' => $contributor->role->value,
+                    ])
+                    ->all(),
+            ),
             'audioMissing' => ! $this->audio,
             'commentsCount' => $this->when($with->contains('comments_count'), fn() => $this->comments()->count()),
             'projectTrackId' => $this->projectTrack?->id,
