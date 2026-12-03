@@ -152,6 +152,7 @@ class User extends Authenticatable implements Commentator, Reportable
             'account_type' => AccountType::class,
             'identities' => 'array',
             'interests_at' => 'datetime',
+            'moods' => 'array',
             'referred_at' => 'datetime',
             'suspended_until' => 'datetime',
             'deactivated_at' => 'datetime',

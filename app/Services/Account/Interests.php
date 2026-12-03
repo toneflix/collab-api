@@ -4,6 +4,7 @@ namespace App\Services\Account;
 
 use App\Enums\AccountType;
 use App\Models\User;
+use App\Services\Recommendation;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 
@@ -99,6 +100,10 @@ class Interests
         }
 
         $user->save();
+
+        if (Arr::has($values, 'topics')) {
+            (new Recommendation($user, []))->refreshMoods();
+        }
 
         return $user;
     }

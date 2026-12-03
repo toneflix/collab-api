@@ -56,6 +56,46 @@ enum Mood: string
     }
 
     /**
+     * The interest topics, by slug, that carry this mood.
+     *
+     * @return list<string>
+     */
+    public function topics(): array
+    {
+        return match ($this) {
+            self::HAPPY => ['joy', 'feel-good', 'celebration', 'gratitude'],
+            self::SAD => ['sadness', 'heartbreak', 'pain', 'grief', 'loneliness'],
+            self::ENERGETIC => ['hustle', 'motivation', 'euphoria', 'road-trip'],
+            self::CALM => ['calm', 'peace', 'healing', 'rainy-day'],
+            self::ROMANTIC => ['love', 'romance'],
+            self::UPLIFTING => ['hope', 'faith', 'victory', 'confidence', 'self-love', 'freedom'],
+            self::AGGRESSIVE => ['anger', 'struggle'],
+            self::DREAMY => ['late-night'],
+            self::MELANCHOLIC => ['melancholy', 'longing'],
+            self::NOSTALGIC => ['nostalgia'],
+            self::GROOVY => ['summer'],
+            self::SENSUAL => ['soulful'],
+            default => [],
+        };
+    }
+
+    /**
+     * The moods carried by any of these topic slugs.
+     *
+     * @param  iterable<string>  $slugs
+     * @return list<self>
+     */
+    public static function fromTopics(iterable $slugs): array
+    {
+        $slugs = collect($slugs);
+
+        return collect(self::cases())
+            ->filter(fn(self $mood) => $slugs->intersect($mood->topics())->isNotEmpty())
+            ->values()
+            ->all();
+    }
+
+    /**
      * The moods named in a comma list, skipping unknown ones.
      *
      * @return list<self>

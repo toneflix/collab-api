@@ -12,10 +12,10 @@ use Illuminate\Support\Collection;
  * Tracks to play once the player's queue runs out, so playback never stops.
  *
  * Only playable tracks from live releases are picked: related tracks first,
- * then ones from the seed's album, artists and label, then ones matching the
- * listener's interests, then the rest. When the exclusions leave
- * nothing, they are dropped, so the only track that is never returned is
- * the seed.
+ * then ones from the seed's album, artists and label, then ones sharing the
+ * seed's moods, then ones matching the listener's interests and moods, then
+ * the rest. When the exclusions leave nothing, they are dropped, so the only
+ * track that is never returned is the seed.
  */
 class UpNext
 {
@@ -95,7 +95,8 @@ class UpNext
 
     /**
      * Order tracks by tier: related to the seed, then from its album, its
-     * artists, its label, the listener's interests, and finally everything else.
+     * artists, its label, its moods, the listener's interests, and finally
+     * everything else.
      */
     protected function rank(Builder $query): void
     {
@@ -106,6 +107,7 @@ class UpNext
             $this->seed?->release?->record_label
                 ? ['exists (select 1 from releases where releases.id = tracks.release_id and releases.record_label = ?)', [$this->seed->release->record_label]]
                 : null,
+            $this->sameMoods(),
             $this->user
                 ? [Track::interestsSql(), Track::interestsBindings($this->user)]
                 : null,
@@ -129,7 +131,8 @@ class UpNext
     }
 
     /**
-     * Tracks recommended to the listener, or in the seed's genre at a close tempo.
+     * Tracks recommended to the listener, or in the seed's genre at a close
+     * tempo or sharing one of its moods.
      *
      * @return array{0: string, 1: list<mixed>}|null
      */
@@ -138,14 +141,22 @@ class UpNext
         $conditions = [];
         $bindings = [];
 
-        if ($this->seed?->genre_id && $this->seed->bpm) {
-            $conditions[] = '(tracks.genre_id = ? and tracks.bpm between ? and ?)';
-            array_push(
-                $bindings,
-                $this->seed->genre_id,
-                $this->seed->bpm * (1 - self::TEMPO_RANGE),
-                $this->seed->bpm * (1 + self::TEMPO_RANGE),
-            );
+        $moods = $this->sameMoods();
+
+        if ($this->seed?->genre_id && ($this->seed->bpm || $moods)) {
+            $close = array_filter([
+                $this->seed->bpm ? 'tracks.bpm between ? and ?' : null,
+                $moods[0] ?? null,
+            ]);
+
+            $conditions[] = '(tracks.genre_id = ? and (' . implode(' or ', $close) . '))';
+            $bindings[] = $this->seed->genre_id;
+
+            if ($this->seed->bpm) {
+                array_push($bindings, $this->seed->bpm * (1 - self::TEMPO_RANGE), $this->seed->bpm * (1 + self::TEMPO_RANGE));
+            }
+
+            array_push($bindings, ...($moods[1] ?? []));
         } elseif ($this->seed?->genre_id) {
             $conditions[] = 'tracks.genre_id = ?';
             $bindings[] = $this->seed->genre_id;
@@ -157,6 +168,26 @@ class UpNext
         }
 
         return $conditions ? ['(' . implode(' or ', $conditions) . ')', $bindings] : null;
+    }
+
+    /**
+     * Tracks sharing a mood with the seed.
+     *
+     * @return array{0: string, 1: list<string>}|null
+     */
+    protected function sameMoods(): ?array
+    {
+        $moods = array_values($this->seed?->moods ?? []);
+
+        if (! $moods) {
+            return null;
+        }
+
+        $checks = collect($moods)
+            ->map(fn() => 'tracks.moods @> jsonb_build_array(?::text)')
+            ->implode(' or ');
+
+        return ["({$checks})", $moods];
     }
 
     /**
